@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION whenever any app file changes.
-const VERSION = "bearing-line-v4";
+const VERSION = "bearing-line-v5";
 const FILES = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-512.png"];
 
 self.addEventListener("install", e => {

@@ -29,6 +29,11 @@
   button.sec { background:#2c312a; color:var(--txt); font-weight:600; }
   button:disabled { opacity:.4; }
   button.shoot { font-size:22px; padding:20px; }
+  .snd { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+  .snd button { background:#2c312a; color:var(--txt); font-weight:600; padding:12px 8px; }
+  .snd button.on { background:var(--acc); color:#111; }
+  .snd button.wide { grid-column:1 / -1; }
+  select.ss { font:inherit; font-size:14px; background:#0c0d0b; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:4px 6px; margin-top:4px; max-width:100%; }
   input { font:inherit; background:#0c0d0b; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:10px; width:100%; }
   .ok { color:var(--ok); } .bad { color:var(--bad); }
   #dial { width:120px; height:120px; flex:none; }
@@ -76,6 +81,18 @@
     <div class="lbl">My location</div>
     <div class="mid" id="pos">waiting for GPS…</div>
     <div class="small"><span id="pacc"></span> <span id="alt"></span></div>
+  </div>
+
+  <div class="card">
+    <div class="lbl">What I heard</div>
+    <div class="snd" id="snd">
+      <button data-s="Turkey gobble">Turkey gobble</button>
+      <button data-s="Turkey hen">Turkey hen</button>
+      <button data-s="Elk bugle">Elk bugle</button>
+      <button data-s="Elk mew">Elk mew</button>
+      <button data-s="other" class="wide">Other</button>
+    </div>
+    <input id="otherTxt" class="hidden" style="margin-top:8px" placeholder="What was it? (e.g. Owl hoot)">
   </div>
 
   <button id="shootBtn" class="shoot" disabled>Shoot bearing</button>
@@ -169,6 +186,20 @@ const corr = () => parseFloat($("corr").value) || 0;
 const distMi = () => Math.max(0.1, parseFloat($("dist").value) || 2);
 $("dist").onchange = () => store.set("dist", distMi());
 $("corr").onchange = () => { store.set("corr", corr()); };
+const PRESETS = ["Turkey gobble", "Turkey hen", "Elk bugle", "Elk mew"];
+let soundSel = store.get("soundSel", "Turkey gobble");
+$("otherTxt").value = store.get("otherTxt", "");
+const currentSound = () => soundSel === "other" ? ($("otherTxt").value.trim() || "Other") : soundSel;
+function drawSound() {
+  $("snd").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.s === soundSel));
+  $("otherTxt").classList.toggle("hidden", soundSel !== "other");
+}
+$("snd").querySelectorAll("button").forEach(b => b.onclick = () => {
+  soundSel = b.dataset.s; store.set("soundSel", soundSel); drawSound();
+  if (soundSel === "other") $("otherTxt").focus();
+});
+$("otherTxt").oninput = () => store.set("otherTxt", $("otherTxt").value);
+drawSound();
 const trueHeading = () => rawHeading == null ? null : norm360(rawHeading + corr());
 
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), msg.length > 40 ? 6000 : 2200); }
@@ -267,10 +298,10 @@ $("shootBtn").onclick = async () => {
   const brg = norm360(st.mean + corr());
   const distM = distMi() * MI;
   const [eLat, eLon] = destination(pos.lat, pos.lon, brg, distM);
-  shots.push({ t: new Date().toISOString(), lat: pos.lat, lon: pos.lon, acc: pos.acc, brg, sd: st.sd, distM, eLat, eLon, corr: corr() });
+  shots.push({ t: new Date().toISOString(), lat: pos.lat, lon: pos.lon, acc: pos.acc, brg, sd: st.sd, distM, eLat, eLon, corr: corr(), sound: currentSound() });
   store.set("shots", shots);
   drawList();
-  toast(`Saved ${pad3(brg)}° ${cardinal(brg)}`);
+  toast(`Saved ${currentSound()} ${pad3(brg)}°`);
 };
 
 function fmtTime(iso) { const d = new Date(iso); return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
@@ -281,12 +312,21 @@ function drawList() {
   $("list").innerHTML = shots.map((s, i) => `
     <div class="shot">
       <div class="grow">
-        <div class="mid">${pad3(s.brg)}° ${cardinal(s.brg)} <span class="small">· ${(s.distM / MI).toFixed(1)} mi</span></div>
-        <div class="small">${fmtTime(s.t)} · ${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ±${s.sd.toFixed(1)}°</div>
+        <div class="mid">${esc(s.sound || "Bearing")} · ${pad3(s.brg)}°</div>
+        <div class="small">${fmtTime(s.t)} · ${cardinal(s.brg)} · ${(s.distM / MI).toFixed(1)} mi · ±${s.sd.toFixed(1)}°</div>
+        <select class="ss" data-j="${i}">${[...new Set([...PRESETS, s.sound || "Bearing"])].map(o => `<option${o === s.sound ? " selected" : ""}>${esc(o)}</option>`).join("")}<option value="__other">Other…</option></select>
       </div>
       <button class="x" data-i="${i}">✕</button>
     </div>`).reverse().join("");
   $("list").querySelectorAll("button[data-i]").forEach(b => b.onclick = () => { shots.splice(+b.dataset.i, 1); store.set("shots", shots); drawList(); });
+  $("list").querySelectorAll("select[data-j]").forEach(sel => sel.onchange = () => {
+    const sh = shots[+sel.dataset.j];
+    if (sel.value === "__other") {
+      const v = ($("otherTxt").value.trim()) || "Other";
+      sh.sound = v; toast("Set to \"" + v + "\" (from the Other box)");
+    } else sh.sound = sel.value;
+    store.set("shots", shots); drawList();
+  });
 }
 $("clearBtn").onclick = () => {
   if (!shots.length) return;
@@ -300,11 +340,16 @@ function localStamp(iso) {
   const d = new Date(iso), p = n => String(n).padStart(2, "0");
   return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, hm: `${p(d.getHours())}${p(d.getMinutes())}` };
 }
-function shotName(s) { const ls = localStamp(s.t); return `${ls.date} ${ls.hm} ${pad3(s.brg)}° ${cardinal(s.brg)}`; }
+function shotName(s) { const ls = localStamp(s.t); return `${s.sound || "Bearing"} ${ls.hm} ${pad3(s.brg)}°`; }
 function buildGpx(list) {
+  const wpts = list.map(s => `  <wpt lat="${s.lat.toFixed(7)}" lon="${s.lon.toFixed(7)}">
+    <time>${s.t}</time>
+    <name>${esc(shotName(s))}</name>
+    <desc>${esc(`${s.sound || "Bearing"} heard from here, ${localStamp(s.t).date} ${fmtTime(s.t)}. Bearing ${s.brg.toFixed(1)}° true.`)}</desc>
+  </wpt>`).join("\n");
   const trks = list.map(s => `  <trk>
     <name>${esc(shotName(s))}</name>
-    <desc>${esc(`Bearing ${s.brg.toFixed(1)}° true, ${(s.distM / MI).toFixed(2)} mi. From ${s.lat.toFixed(6)}, ${s.lon.toFixed(6)} (GPS ±${Math.round(s.acc * 3.28084)} ft). Compass spread ±${s.sd.toFixed(1)}°, correction ${s.corr}°.`)}</desc>
+    <desc>${esc(`${s.sound || "Bearing"}. Bearing ${s.brg.toFixed(1)}° true, ${(s.distM / MI).toFixed(2)} mi. From ${s.lat.toFixed(6)}, ${s.lon.toFixed(6)} (GPS ±${Math.round(s.acc * 3.28084)} ft). Compass spread ±${s.sd.toFixed(1)}°, correction ${s.corr}°.`)}</desc>
     <trkseg>
       <trkpt lat="${s.lat.toFixed(7)}" lon="${s.lon.toFixed(7)}"><time>${s.t}</time></trkpt>
       <trkpt lat="${s.eLat.toFixed(7)}" lon="${s.eLon.toFixed(7)}"><time>${s.t}</time></trkpt>
@@ -313,6 +358,7 @@ function buildGpx(list) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Bearing Line" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata><name>Bearing lines</name><time>${new Date().toISOString()}</time></metadata>
+${wpts}
 ${trks}
 </gpx>
 `;
