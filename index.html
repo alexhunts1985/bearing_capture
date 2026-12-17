@@ -185,7 +185,20 @@ function onOrient(e) {
   const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
   rawHeading = norm360(h + ang);
 }
+let gpsMsg = null;
+function startGps() {
+  if (!navigator.geolocation) { gpsMsg = "This browser has no GPS access"; return; }
+  navigator.geolocation.watchPosition(p => {
+    gpsMsg = null;
+    pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, alt: p.coords.altitude };
+  }, err => {
+    if (err.code === 1) gpsMsg = "Location blocked. iPhone Settings → Privacy & Security → Location Services → Safari Websites → While Using the App, Precise on. Then reload.";
+    else if (err.code === 3) gpsMsg = "No GPS fix yet, still trying…";
+    else gpsMsg = "GPS error: " + err.message;
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+}
 async function start() {
+  startGps();   // start GPS first, while the tap still counts as a user action
   try {
     if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
       const r = await DeviceOrientationEvent.requestPermission();
@@ -194,11 +207,6 @@ async function start() {
   } catch (err) { toast("Compass: " + err.message); }
   window.addEventListener("deviceorientationabsolute", onOrient, true);
   window.addEventListener("deviceorientation", onOrient, true);
-
-  if (!navigator.geolocation) { toast("No GPS available"); }
-  else navigator.geolocation.watchPosition(p => {
-    pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, alt: p.coords.altitude };
-  }, err => toast("GPS: " + err.message), { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
 
   try { if (navigator.wakeLock) { await navigator.wakeLock.request("screen"); } } catch {}
   $("startCard").classList.add("hidden");
@@ -225,7 +233,9 @@ function render() {
       $("cacc").className = headingAcc > 15 ? "bad" : "ok";
     } else { $("cacc").textContent = "ok"; $("cacc").className = ""; }
   } else { $("cacc").textContent = "no compass reading yet"; }
+  if (!pos && gpsMsg) { $("pos").textContent = gpsMsg; $("pos").style.fontSize = "16px"; }
   if (pos) {
+    $("pos").style.fontSize = "";
     $("pos").textContent = pos.lat.toFixed(5) + ", " + pos.lon.toFixed(5);
     const ft = Math.round(pos.acc * 3.28084);
     $("pacc").innerHTML = `<span class="${ft > 100 ? "bad" : "ok"}">±${ft} ft</span>`;
