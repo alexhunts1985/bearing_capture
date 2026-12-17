@@ -112,6 +112,15 @@
         <div id="calOut" class="small" style="margin-top:6px"></div>
       </div>
       <div class="small" style="margin-top:14px">Raw compass reading: <span id="raw">--</span>°</div>
+      <div style="margin-top:14px">
+        <div class="lbl">Share test (onX)</div>
+        <div class="small" style="margin:4px 0 2px">Tap each test, see if onX is in the share sheet, then cancel. Uses your last bearing, or a sample line.</div>
+        <div id="shareTest"></div>
+        <div class="lbl" style="margin-top:10px">Export uses</div>
+        <select id="useType" style="font:inherit;background:#0c0d0b;color:#e9ece6;border:1px solid #2e332c;border-radius:10px;padding:10px;width:100%">
+          <option value="auto">Auto</option><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option><option value="4">E</option>
+        </select>
+      </div>
     </details>
   </div>
 </div>
@@ -317,25 +326,57 @@ ${trks}
 </gpx>
 `;
 }
-async function exportShots(list) {
+function gpxFileFor(list) {
   const ls = localStamp(list[list.length - 1].t);
   const name = list.length === 1 ? `${ls.date}_${ls.hm}_bearing_${pad3(list[0].brg)}.gpx` : `${ls.date}_${ls.hm}_bearings_${list.length}.gpx`;
-  const gpx = buildGpx(list);
-  for (const type of ["application/gpx+xml", "application/octet-stream", "text/xml"]) {
-    const file = new File([gpx], name, { type });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: name }); return; }
-      catch (err) { if (err.name === "AbortError") return; }
-    }
-  }
-  // fallback: download
+  return { name, gpx: buildGpx(list) };
+}
+function downloadGpx(name, gpx) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([gpx], { type: "application/gpx+xml" }));
   a.download = name; document.body.appendChild(a); a.click(); a.remove();
   toast("Saved " + name);
 }
+// Share only the file (no title/text): extra items can hide apps like onX.
+async function shareAs(name, gpx, type) {
+  const file = new File([gpx], name, type ? { type } : {});
+  if (!(navigator.canShare && navigator.canShare({ files: [file] }))) return false;
+  try { await navigator.share({ files: [file] }); } catch (err) { if (err.name !== "AbortError") toast("Share: " + err.message); }
+  return true;
+}
+const SHARE_TYPES = ["application/gpx+xml", "", "application/gpx", "application/octet-stream", "text/xml"];
+async function exportShots(list) {
+  const { name, gpx } = gpxFileFor(list);
+  const pref = store.get("shareType", null);
+  for (const type of pref != null ? [pref, ...SHARE_TYPES] : SHARE_TYPES) {
+    if (await shareAs(name, gpx, type)) return;
+  }
+  downloadGpx(name, gpx);
+}
 $("expAll").onclick = () => shots.length && exportShots(shots);
 $("expLast").onclick = () => shots.length && exportShots([shots[shots.length - 1]]);
+
+// ---------- share test (find which file type makes onX show up) ----------
+function testList() {
+  if (shots.length) return [shots[shots.length - 1]];
+  const lat = pos ? pos.lat : 47.75, lon = pos ? pos.lon : -122.15, brg = 45, distM = 2 * MI;
+  const [eLat, eLon] = destination(lat, lon, brg, distM);
+  return [{ t: new Date().toISOString(), lat, lon, acc: 5, brg, sd: 0, distM, eLat, eLon, corr: 0 }];
+}
+const TEST_LABELS = ["A", "B", "C", "D", "E"];
+$("shareTest").innerHTML = SHARE_TYPES.map((t, i) =>
+  `<button class="sec" data-t="${i}" style="margin-top:6px">Test ${TEST_LABELS[i]} <span class="small">(${t || "no type"})</span></button>`).join("") +
+  `<button class="sec" id="testDl" style="margin-top:6px">Test F <span class="small">(download → Files)</span></button>`;
+$("shareTest").querySelectorAll("button[data-t]").forEach(b => b.onclick = async () => {
+  const { name, gpx } = gpxFileFor(testList());
+  if (!(await shareAs(name, gpx, SHARE_TYPES[+b.dataset.t]))) toast("Test " + TEST_LABELS[+b.dataset.t] + ": not allowed by Safari");
+});
+$("testDl").onclick = () => { const { name, gpx } = gpxFileFor(testList()); downloadGpx(name, gpx); };
+$("useType").onchange = () => {
+  const v = $("useType").value; if (v === "auto") { store.set("shareType", null); } else store.set("shareType", SHARE_TYPES[+v]);
+  toast("Export type saved");
+};
+(() => { const p = store.get("shareType", null); $("useType").value = p == null ? "auto" : String(SHARE_TYPES.indexOf(p)); })();
 
 // ---------- calibration ----------
 $("calBtn").onclick = async () => {
