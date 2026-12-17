@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bearing">
+<meta name="theme-color" content="#111311">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Bearing Line</title>
+<style>
+  :root { --bg:#111311; --card:#1c1f1b; --line:#2e332c; --txt:#e9ecE6; --dim:#9aa395; --acc:#f08a24; --ok:#7bc96f; --bad:#e5604d; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; background:var(--bg); color:var(--txt);
+    font:16px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  body { padding: calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 16px); max-width:520px; margin:0 auto; }
+  h1 { font-size:17px; margin:0 0 10px; letter-spacing:.02em; color:var(--dim); font-weight:600; display:flex; justify-content:space-between; align-items:center; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px; }
+  .lbl { font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.08em; }
+  .big { font-size:54px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1; }
+  .mid { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .small { font-size:13px; color:var(--dim); }
+  .row { display:flex; gap:10px; align-items:center; }
+  .grow { flex:1; }
+  button { font:inherit; border:0; border-radius:12px; padding:14px; color:#111; background:var(--acc); font-weight:700; width:100%; }
+  button.sec { background:#2c312a; color:var(--txt); font-weight:600; }
+  button:disabled { opacity:.4; }
+  button.shoot { font-size:22px; padding:20px; }
+  input { font:inherit; background:#0c0d0b; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:10px; width:100%; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  #dial { width:120px; height:120px; flex:none; }
+  .shot { border-top:1px solid var(--line); padding:9px 0; display:flex; gap:10px; align-items:center; }
+  .shot:first-child { border-top:0; }
+  .x { width:auto; padding:8px 12px; background:#2c312a; color:var(--dim); }
+  details summary { color:var(--dim); font-size:14px; cursor:pointer; }
+  .hidden { display:none !important; }
+  .toast { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 20px); transform:translateX(-50%);
+    background:#000c; color:#fff; padding:10px 16px; border-radius:20px; font-size:14px; opacity:0; transition:opacity .3s; pointer-events:none; }
+  .toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<h1><span>BEARING LINE</span><span id="ref" class="small"></span></h1>
+
+<div id="startCard" class="card">
+  <p style="margin-top:0">Needs your location and compass. Tap start, then allow both.</p>
+  <button id="startBtn">Start</button>
+</div>
+
+<div id="main" class="hidden">
+  <div class="card">
+    <div class="row">
+      <div class="grow">
+        <div class="lbl">Bearing (true)</div>
+        <div class="big"><span id="hdg">---</span>°</div>
+        <div class="mid" id="card">--</div>
+        <div class="small">Compass <span id="cacc">--</span></div>
+      </div>
+      <svg id="dial" viewBox="-60 -60 120 120" aria-hidden="true">
+        <circle r="56" fill="none" stroke="#2e332c" stroke-width="2"/>
+        <g id="rose">
+          <text y="-40" text-anchor="middle" dominant-baseline="middle" fill="#f08a24" font-size="16" font-weight="700">N</text>
+          <text x="41" text-anchor="middle" dominant-baseline="middle" fill="#9aa395" font-size="12">E</text>
+          <text y="41" text-anchor="middle" dominant-baseline="middle" fill="#9aa395" font-size="12">S</text>
+          <text x="-41" text-anchor="middle" dominant-baseline="middle" fill="#9aa395" font-size="12">W</text>
+        </g>
+        <path d="M0,-56 L7,-40 L-7,-40 Z" fill="#e9ece6"/>
+      </svg>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="lbl">My location</div>
+    <div class="mid" id="pos">waiting for GPS…</div>
+    <div class="small"><span id="pacc"></span> <span id="alt"></span></div>
+  </div>
+
+  <button id="shootBtn" class="shoot" disabled>Shoot bearing</button>
+  <div class="small" style="text-align:center;margin:6px 0 10px">Hold phone flat, top edge pointed at the sound. Holds still ~2 s.</div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div class="lbl">Bearings (<span id="count">0</span>)</div>
+      <button id="clearBtn" class="x">Clear all</button>
+    </div>
+    <div id="list"><div class="small" style="padding:8px 0">None yet.</div></div>
+    <div class="row" style="margin-top:8px">
+      <button id="expLast" class="sec" disabled>Export last</button>
+      <button id="expAll" disabled>Export all (GPX)</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Settings &amp; calibration</summary>
+      <div style="margin-top:10px">
+        <div class="lbl">Line length (miles)</div>
+        <input id="dist" type="number" inputmode="decimal" step="0.1" min="0.1" value="2">
+      </div>
+      <div style="margin-top:10px">
+        <div class="lbl">Compass correction (° added to raw reading)</div>
+        <input id="corr" type="number" inputmode="decimal" step="0.1" value="0">
+      </div>
+      <div style="margin-top:14px">
+        <div class="lbl">Calibrate on a known point</div>
+        <div class="small" style="margin:4px 0 6px">Paste the lat, lon of something you can see far away (a peak, a tower; from onX). Aim the top edge at it and tap Calibrate. It sets the correction so the app matches true north.</div>
+        <input id="calPt" placeholder="47.7512, -121.9874" inputmode="decimal">
+        <button id="calBtn" class="sec" style="margin-top:8px">Calibrate</button>
+        <div id="calOut" class="small" style="margin-top:6px"></div>
+      </div>
+      <div class="small" style="margin-top:14px">Raw compass reading: <span id="raw">--</span>°</div>
+    </details>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+"use strict";
+// ---------- geo math (spherical earth) ----------
+const R = 6371008.8, D2R = Math.PI / 180, MI = 1609.344;
+const norm360 = d => ((d % 360) + 360) % 360;
+const norm180 = d => { d = norm360(d); return d > 180 ? d - 360 : d; };
+
+function destination(lat, lon, brg, distM) {
+  const p1 = lat * D2R, l1 = lon * D2R, t = brg * D2R, d = distM / R;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(t));
+  const l2 = l1 + Math.atan2(Math.sin(t) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return [p2 / D2R, norm180(l2 / D2R)];
+}
+function bearingTo(lat1, lon1, lat2, lon2) {
+  const p1 = lat1 * D2R, p2 = lat2 * D2R, dl = (lon2 - lon1) * D2R;
+  const y = Math.sin(dl) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  return norm360(Math.atan2(y, x) / D2R);
+}
+// circular mean + spread of angles in degrees
+function circStats(arr) {
+  let s = 0, c = 0;
+  for (const a of arr) { s += Math.sin(a * D2R); c += Math.cos(a * D2R); }
+  s /= arr.length; c /= arr.length;
+  const r = Math.min(1, Math.hypot(s, c));
+  return { mean: norm360(Math.atan2(s, c) / D2R), sd: Math.sqrt(-2 * Math.log(Math.max(r, 1e-9))) / D2R };
+}
+const CARD = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+const cardinal = d => CARD[Math.round(norm360(d) / 22.5) % 16];
+const pad3 = n => String(Math.round(norm360(n)) % 360).padStart(3, "0");
+
+// ---------- storage (best effort) ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("bl_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("bl_" + k, JSON.stringify(v)); } catch {} }
+};
+
+// ---------- state ----------
+let pos = null;          // {lat, lon, acc, alt}
+let rawHeading = null;   // degrees, as reported by the device
+let headingAcc = null;   // degrees (iOS), -1 = unknown
+let smooth = null;
+let shots = store.get("shots", []);
+let busy = false;
+const $ = id => document.getElementById(id);
+$("dist").value = store.get("dist", 2);
+$("corr").value = store.get("corr", 0);
+const corr = () => parseFloat($("corr").value) || 0;
+const distMi = () => Math.max(0.1, parseFloat($("dist").value) || 2);
+$("dist").onchange = () => store.set("dist", distMi());
+$("corr").onchange = () => { store.set("corr", corr()); };
+const trueHeading = () => rawHeading == null ? null : norm360(rawHeading + corr());
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); }
+
+// ---------- sensors ----------
+function onOrient(e) {
+  let h = null;
+  if (typeof e.webkitCompassHeading === "number" && e.webkitCompassHeading >= 0) {   // iOS
+    h = e.webkitCompassHeading; headingAcc = e.webkitCompassAccuracy;
+  } else if (e.absolute && e.alpha != null) {                                        // Android
+    h = 360 - e.alpha; headingAcc = null;
+  }
+  if (h == null) return;
+  const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  rawHeading = norm360(h + ang);
+}
+async function start() {
+  try {
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      const r = await DeviceOrientationEvent.requestPermission();
+      if (r !== "granted") { toast("Compass permission denied"); }
+    }
+  } catch (err) { toast("Compass: " + err.message); }
+  window.addEventListener("deviceorientationabsolute", onOrient, true);
+  window.addEventListener("deviceorientation", onOrient, true);
+
+  if (!navigator.geolocation) { toast("No GPS available"); }
+  else navigator.geolocation.watchPosition(p => {
+    pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, alt: p.coords.altitude };
+  }, err => toast("GPS: " + err.message), { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+
+  try { if (navigator.wakeLock) { await navigator.wakeLock.request("screen"); } } catch {}
+  $("startCard").classList.add("hidden");
+  $("main").classList.remove("hidden");
+  store.set("started", true);
+  requestAnimationFrame(render);
+}
+$("startBtn").onclick = start;
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible") { try { if (navigator.wakeLock) await navigator.wakeLock.request("screen"); } catch {} }
+});
+
+// ---------- render loop ----------
+function render() {
+  const th = trueHeading();
+  if (th != null) {
+    smooth = smooth == null ? th : norm360(smooth + 0.25 * norm180(th - smooth));
+    $("hdg").textContent = pad3(smooth);
+    $("card").textContent = cardinal(smooth);
+    $("rose").setAttribute("transform", `rotate(${-smooth})`);
+    $("raw").textContent = rawHeading.toFixed(1);
+    if (headingAcc != null && headingAcc >= 0) {
+      $("cacc").textContent = "±" + Math.round(headingAcc) + "°" + (headingAcc > 15 ? " — wave phone in a figure 8" : "");
+      $("cacc").className = headingAcc > 15 ? "bad" : "ok";
+    } else { $("cacc").textContent = "ok"; $("cacc").className = ""; }
+  } else { $("cacc").textContent = "no compass reading yet"; }
+  if (pos) {
+    $("pos").textContent = pos.lat.toFixed(5) + ", " + pos.lon.toFixed(5);
+    const ft = Math.round(pos.acc * 3.28084);
+    $("pacc").innerHTML = `<span class="${ft > 100 ? "bad" : "ok"}">±${ft} ft</span>`;
+    $("alt").textContent = pos.alt != null ? " · " + Math.round(pos.alt * 3.28084).toLocaleString() + " ft elev" : "";
+  }
+  $("shootBtn").disabled = busy || !pos || th == null;
+  $("ref").textContent = corr() ? "corr " + (corr() > 0 ? "+" : "") + corr() + "°" : "";
+  requestAnimationFrame(render);
+}
+
+// ---------- sample heading for ~2 s ----------
+function sampleHeading(ms = 2000) {
+  return new Promise(res => {
+    const raws = []; const t0 = performance.now();
+    (function tick() {
+      if (rawHeading != null) raws.push(rawHeading);
+      if (performance.now() - t0 < ms) setTimeout(tick, 50);
+      else res(raws.length ? circStats(raws) : null);
+    })();
+  });
+}
+
+$("shootBtn").onclick = async () => {
+  busy = true; $("shootBtn").textContent = "Hold still…";
+  if (navigator.vibrate) navigator.vibrate(30);
+  const st = await sampleHeading();
+  busy = false; $("shootBtn").textContent = "Shoot bearing";
+  if (!st || !pos) { toast("No reading"); return; }
+  const brg = norm360(st.mean + corr());
+  const distM = distMi() * MI;
+  const [eLat, eLon] = destination(pos.lat, pos.lon, brg, distM);
+  shots.push({ t: new Date().toISOString(), lat: pos.lat, lon: pos.lon, acc: pos.acc, brg, sd: st.sd, distM, eLat, eLon, corr: corr() });
+  store.set("shots", shots);
+  drawList();
+  toast(`Saved ${pad3(brg)}° ${cardinal(brg)}`);
+};
+
+function fmtTime(iso) { const d = new Date(iso); return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
+function drawList() {
+  $("count").textContent = shots.length;
+  $("expAll").disabled = $("expLast").disabled = !shots.length;
+  if (!shots.length) { $("list").innerHTML = '<div class="small" style="padding:8px 0">None yet.</div>'; return; }
+  $("list").innerHTML = shots.map((s, i) => `
+    <div class="shot">
+      <div class="grow">
+        <div class="mid">${pad3(s.brg)}° ${cardinal(s.brg)} <span class="small">· ${(s.distM / MI).toFixed(1)} mi</span></div>
+        <div class="small">${fmtTime(s.t)} · ${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ±${s.sd.toFixed(1)}°</div>
+      </div>
+      <button class="x" data-i="${i}">✕</button>
+    </div>`).reverse().join("");
+  $("list").querySelectorAll("button[data-i]").forEach(b => b.onclick = () => { shots.splice(+b.dataset.i, 1); store.set("shots", shots); drawList(); });
+}
+$("clearBtn").onclick = () => {
+  if (!shots.length) return;
+  if ($("clearBtn").dataset.arm) { shots = []; store.set("shots", shots); drawList(); delete $("clearBtn").dataset.arm; $("clearBtn").textContent = "Clear all"; }
+  else { $("clearBtn").dataset.arm = 1; $("clearBtn").textContent = "Tap again"; setTimeout(() => { delete $("clearBtn").dataset.arm; $("clearBtn").textContent = "Clear all"; }, 3000); }
+};
+
+// ---------- GPX ----------
+const esc = s => String(s).replace(/[<>&"']/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" }[c]));
+function localStamp(iso) {
+  const d = new Date(iso), p = n => String(n).padStart(2, "0");
+  return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, hm: `${p(d.getHours())}${p(d.getMinutes())}` };
+}
+function shotName(s) { const ls = localStamp(s.t); return `${ls.date} ${ls.hm} ${pad3(s.brg)}° ${cardinal(s.brg)}`; }
+function buildGpx(list) {
+  const trks = list.map(s => `  <trk>
+    <name>${esc(shotName(s))}</name>
+    <desc>${esc(`Bearing ${s.brg.toFixed(1)}° true, ${(s.distM / MI).toFixed(2)} mi. From ${s.lat.toFixed(6)}, ${s.lon.toFixed(6)} (GPS ±${Math.round(s.acc * 3.28084)} ft). Compass spread ±${s.sd.toFixed(1)}°, correction ${s.corr}°.`)}</desc>
+    <trkseg>
+      <trkpt lat="${s.lat.toFixed(7)}" lon="${s.lon.toFixed(7)}"><time>${s.t}</time></trkpt>
+      <trkpt lat="${s.eLat.toFixed(7)}" lon="${s.eLon.toFixed(7)}"><time>${s.t}</time></trkpt>
+    </trkseg>
+  </trk>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Bearing Line" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>Bearing lines</name><time>${new Date().toISOString()}</time></metadata>
+${trks}
+</gpx>
+`;
+}
+async function exportShots(list) {
+  const ls = localStamp(list[list.length - 1].t);
+  const name = list.length === 1 ? `${ls.date}_${ls.hm}_bearing_${pad3(list[0].brg)}.gpx` : `${ls.date}_${ls.hm}_bearings_${list.length}.gpx`;
+  const gpx = buildGpx(list);
+  for (const type of ["application/gpx+xml", "application/octet-stream", "text/xml"]) {
+    const file = new File([gpx], name, { type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); return; }
+      catch (err) { if (err.name === "AbortError") return; }
+    }
+  }
+  // fallback: download
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([gpx], { type: "application/gpx+xml" }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  toast("Saved " + name);
+}
+$("expAll").onclick = () => shots.length && exportShots(shots);
+$("expLast").onclick = () => shots.length && exportShots([shots[shots.length - 1]]);
+
+// ---------- calibration ----------
+$("calBtn").onclick = async () => {
+  const m = $("calPt").value.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
+  if (!m) { $("calOut").textContent = "Enter lat, lon"; return; }
+  if (!pos || rawHeading == null) { $("calOut").textContent = "Need GPS + compass first"; return; }
+  $("calOut").textContent = "Hold still…";
+  const st = await sampleHeading();
+  const want = bearingTo(pos.lat, pos.lon, +m[1], +m[2]);
+  const c = Math.round(norm180(want - st.mean) * 10) / 10;
+  $("corr").value = c; store.set("corr", c);
+  $("calOut").textContent = `Target is ${want.toFixed(1)}° true, phone read ${st.mean.toFixed(1)}° → correction ${c > 0 ? "+" : ""}${c}°`;
+};
+
+drawList();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
